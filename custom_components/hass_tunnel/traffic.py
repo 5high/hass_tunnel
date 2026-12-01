@@ -125,12 +125,13 @@ def build_traffic_message(traffic: dict, hours: int = 24) -> str:
         "",
         f"- ⬇️ 下行（服务器 → 你）：**{format_bytes(download)}**",
         f"- ⬆️ 上行（你 → 服务器）：**{format_bytes(upload)}**",
-        f"- 📦 合计：**{format_bytes(total)}**",
+        f"- 📦 合计：**{format_bytes(download + upload)}**",
     ]
 
     if download_cum or upload_cum:
         lines.append(
             f"- 🔗 本次连接累计：↓ {format_bytes(download_cum)} / ↑ {format_bytes(upload_cum)}"
+            f"（自本次连接起算，断线重连会清零）"
         )
 
     if last_seen:
