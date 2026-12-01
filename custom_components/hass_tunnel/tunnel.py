@@ -405,7 +405,7 @@ class ManagedTunnel:
                 if reason_key == "network":
                     cause_line = (
                         f"- 🌐 无法连接到网站 `{WEBSITE}`，"
-                        f"登录请求没有到达服务器（网络/DNS 问题）。\n"
+                        f"登录请求没有到达服务器（网络或域名解析问题）。\n"
                     )
                 else:
                     cause_line = (
