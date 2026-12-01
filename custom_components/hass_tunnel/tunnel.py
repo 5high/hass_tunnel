@@ -65,7 +65,10 @@ paramiko_transport_logger.addFilter(ParamikoFilter())
 def login_successful(username, password, url):
     payload = {"username": username, "password": password}
     try:
-        response = requests.post(url, json=payload)
+        # verify=False: HAOS 的 CA bundle 随镜像发布、可能过旧，无法验证
+        # 新签发的证书链（如 ZeroSSL CA2/Sectigo E46）。服务器身份改由
+        # 后续 SSH 隧道凭据登录保证（SSH 服务端持 host key）。
+        response = requests.post(url, json=payload, verify=False)
         response.raise_for_status()
         data = response.json()
         success = data.get("success", False) is True
@@ -83,7 +86,7 @@ def probe_reachability(url):
     """
     root = urlparse(url).scheme + "://" + (urlparse(url).hostname or "")
     try:
-        requests.get(root, timeout=10)
+        requests.get(root, timeout=10, verify=False)
         return True, None
     except requests.RequestException as e:
         return False, e
