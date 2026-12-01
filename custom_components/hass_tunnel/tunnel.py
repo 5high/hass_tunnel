@@ -8,6 +8,7 @@ import requests
 import asyncio
 
 from .const import AUTH_URL, TRAFFIC_REFRESH_SECONDS, WEBSITE
+from .diagnose import diagnose_login_failure
 from .traffic import (
     build_mqtt_message,
     build_traffic_brief,
@@ -67,20 +68,22 @@ def login_successful(username, password, url):
         response.raise_for_status()
         data = response.json()
         success = data.get("success", False) is True
-        return success, data
+        return success, data, None
     except requests.RequestException as e:
         _LOGGER.error(f"Login request failed: {e}")
-        return False, {}
+        return False, {}, e
 
 
 def login_with_retry(
     username, password, url, delay=2, backoff_factor=2, max_attempts=5
 ):
     attempt = 1
+    last_exc = None
     while attempt <= max_attempts:
-        success, data = login_successful(username, password, url)
+        success, data, exc = login_successful(username, password, url)
+        last_exc = exc
         if success:
-            return True, data
+            return True, data, None
         else:
             _LOGGER.warning(f"Login attempt {attempt} failed. Retrying in {delay}s...")
             time.sleep(delay)
@@ -88,7 +91,7 @@ def login_with_retry(
             attempt += 1
 
     _LOGGER.error("Max login attempts reached. Login failed.")
-    return False, None
+    return False, None, last_exc
 
 
 class ForwardServer(threading.Thread):
@@ -246,7 +249,7 @@ class ManagedTunnel:
         
         while not self._stop_event.is_set():
             try:
-                success, info = login_with_retry(
+                success, info, login_exc = login_with_retry(
                     self.entry.data["username"], self.entry.data["password"], AUTH_URL
                 )
                 if not success:
@@ -254,12 +257,40 @@ class ManagedTunnel:
                     # 指数级增长，最大 3600 秒（1小时）
                     wait_time = min(5 * (2 ** (retry_attempt - 1)), 3600)
 
-                    _LOGGER.warning(f"❌ 登录失败 (第 {retry_attempt} 次)，将在 {format_duration(wait_time)}后重试")
+                    reason_key, reason_detail = diagnose_login_failure(
+                        AUTH_URL, login_exc
+                    )
+                    _LOGGER.warning(
+                        f"❌ 登录失败 (第 {retry_attempt} 次, 原因={reason_key})，"
+                        f"将在 {format_duration(wait_time)}后重试"
+                    )
+                    if reason_key == "network":
+                        cause_line = (
+                            f"- 🌐 无法连接到网站 `{WEBSITE}`"
+                            f"（{reason_detail or '网络不可达'}）。"
+                            f"**这不是密码错误**——登录请求没有到达服务器。\n"
+                            f"- 🔍 请在 HA 所在机器上检查网络："
+                            f"能否打开 {WEBSITE}、DNS 是否正常解析。\n"
+                        )
+                    elif reason_key == "http":
+                        cause_line = (
+                            f"- 🖥️ 网站暂时异常（{reason_detail}），"
+                            f"请稍后重试或查看站点状态。\n"
+                        )
+                    elif reason_key == "auth":
+                        cause_line = (
+                            f"- 🔑 网站明确拒绝了这组账号/密码（凭据错误）。\n"
+                            f"- ✏️ 如已改过网站密码，请到集成设置里更新。\n"
+                        )
+                    else:
+                        cause_line = (
+                            f"- ❓ 登录未成功，原因未知，请查看 HA 日志。\n"
+                        )
                     message = (
                         f"**🚫 登录失败通知（第 {retry_attempt} 次）**\n\n"
                         f"- 👤 用户名: `{self.entry.data['username']}`\n"
-                        f"- 🔐 登录未成功，可能由于密码错误或服务器问题。\n"
-                        f"- ⏳ 系统将在 {format_duration(wait_time)}后自动重试。\n\n"
+                        + cause_line
+                        + f"- ⏳ 系统将在 {format_duration(wait_time)}后自动重试。\n\n"
                         f"📘 [点击查看使用说明]({WEBSITE})"
                     )
                     # 追加一行流量摘要（尽力而为）
@@ -341,10 +372,21 @@ class ManagedTunnel:
 
             except Exception as e:
                 _LOGGER.error(f"❌ Error during connection or maintenance ")
+                reason_key, reason_detail = diagnose_login_failure(AUTH_URL, None)
+                if reason_key == "network":
+                    cause_line = (
+                        f"- 🌐 无法连接到网站 `{WEBSITE}`，"
+                        f"登录请求没有到达服务器（网络/DNS 问题）。\n"
+                    )
+                else:
+                    cause_line = (
+                        f"- 🔌 登录已通过，但 SSH 隧道连接失败"
+                        f"（连不上 `{WEBSITE}` 的 22 端口或握手被拒）。\n"
+                    )
                 message = (
                     f"**🚫 隧道连接失败**\n\n"
-                    f"- ❗ ❌无法成功连接到服务器，可能是网络问题或认证失败。\n\n"
-                    f"📘 [点击这里查看排查指南]({WEBSITE})"
+                    + cause_line
+                    + f"\n📘 [点击这里查看排查指南]({WEBSITE})"
                 )
                 # 追加一行流量摘要（尽力而为）
                 try:
