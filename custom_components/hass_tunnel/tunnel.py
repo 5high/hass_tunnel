@@ -6,6 +6,7 @@ import time
 import logging
 import requests
 import asyncio
+from urllib.parse import urlparse
 
 from .const import AUTH_URL, TRAFFIC_REFRESH_SECONDS, WEBSITE
 from .diagnose import diagnose_login_failure
@@ -72,6 +73,20 @@ def login_successful(username, password, url):
     except requests.RequestException as e:
         _LOGGER.error(f"Login request failed: {e}")
         return False, {}, e
+
+
+def probe_reachability(url):
+    """Cheap GET on the site root to tell 'host unreachable' from 'TLS broken'.
+
+    Returns (reachable, exception). Any HTTP status counts as reachable —
+    the TLS handshake completed and the server answered.
+    """
+    root = urlparse(url).scheme + "://" + (urlparse(url).hostname or "")
+    try:
+        requests.get(root, timeout=10)
+        return True, None
+    except requests.RequestException as e:
+        return False, e
 
 
 def login_with_retry(
@@ -257,8 +272,13 @@ class ManagedTunnel:
                     # 指数级增长，最大 3600 秒（1小时）
                     wait_time = min(5 * (2 ** (retry_attempt - 1)), 3600)
 
+                    # Active probe: is the site reachable at all from this machine?
+                    try:
+                        _probe = probe_reachability(AUTH_URL)[0]
+                    except Exception:  # noqa: BLE001 - probe must never break notify
+                        _probe = None
                     reason_key, reason_detail = diagnose_login_failure(
-                        AUTH_URL, login_exc
+                        AUTH_URL, login_exc, probe_reachable=_probe
                     )
                     _LOGGER.warning(
                         f"❌ 登录失败 (第 {retry_attempt} 次, 原因={reason_key})，"
@@ -276,6 +296,12 @@ class ManagedTunnel:
                         cause_line = (
                             f"- 🖥️ 网站暂时异常（{reason_detail}），"
                             f"请稍后重试或查看站点状态。\n"
+                        )
+                    elif reason_key == "tls":
+                        cause_line = (
+                            f"- 🔒 {reason_detail}\n"
+                            f"- 🛠️ 请更新 HA 所在机器的系统时间（date）与"
+                            f" CA 证书库（ca-certificates），或换一台机器验证。\n"
                         )
                     elif reason_key == "auth":
                         cause_line = (
