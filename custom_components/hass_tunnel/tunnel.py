@@ -293,7 +293,7 @@ class ManagedTunnel:
                             f"（{reason_detail or '网络不可达'}）。"
                             f"**这不是密码错误**——登录请求没有到达服务器。\n"
                             f"- 🔍 请在 HA 所在机器上检查网络："
-                            f"能否打开 {WEBSITE}、DNS 是否正常解析。\n"
+                            f"浏览器能否打开网站、域名能否正常解析。\n"
                         )
                     elif reason_key == "http":
                         cause_line = (
