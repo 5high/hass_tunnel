@@ -73,6 +73,7 @@ def fetch_traffic(username: str, password: str, hours: int = 24) -> dict:
             TRAFFIC_SELF_URL,
             json={"username": username, "password": password, "hours": hours},
             timeout=REQUEST_TIMEOUT,
+            verify=False,  # 见 tunnel.py 注释：HAOS CA bundle 可能过旧
         )
     except requests.RequestException as e:
         _LOGGER.warning("查询隧道流量失败: %s", e)
@@ -177,6 +178,7 @@ def fetch_mqtt_status(username: str, password: str) -> dict:
             MQTT_SELF_URL,
             json={"username": username, "password": password},
             timeout=REQUEST_TIMEOUT,
+            verify=False,  # 见 tunnel.py 注释：HAOS CA bundle 可能过旧
         )
     except requests.RequestException as e:
         _LOGGER.warning("查询 MQTT 开通状态失败: %s", e)
