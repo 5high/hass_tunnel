@@ -123,7 +123,7 @@ def build_traffic_message(traffic: dict, hours: int = 0) -> str:
 
     lines = [
         "",
-        "**📊 累计流量（自始至终）**",
+        "**📊 累计流量**",
         "",
         f"- ⬇️ 下行（服务器 → 你）：**{format_bytes(download)}**",
         f"- ⬆️ 上行（你 → 服务器）：**{format_bytes(upload)}**",
