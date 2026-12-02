@@ -43,7 +43,7 @@ def format_bytes(num) -> str:
     return f"{num:.1f} PB"
 
 
-def fetch_traffic(username: str, password: str, hours: int = 24) -> dict:
+def fetch_traffic(username: str, password: str, hours: int = 0) -> dict:
     """
     查询指定账号的隧道流量。
 
@@ -64,9 +64,11 @@ def fetch_traffic(username: str, password: str, hours: int = 24) -> dict:
         return {"ok": False, "error": "缺少账号或密码"}
 
     try:
-        hours = max(1, min(int(hours or 24), 720))
+        # 0 = 全时段（自始至终）；>0 时限制在 1..720 小时
+        hours = int(hours or 0)
+        hours = 0 if hours <= 0 else max(1, min(hours, 720))
     except (TypeError, ValueError):
-        hours = 24
+        hours = 0
 
     try:
         response = requests.post(
@@ -100,7 +102,7 @@ def fetch_traffic(username: str, password: str, hours: int = 24) -> dict:
     }
 
 
-def build_traffic_message(traffic: dict, hours: int = 24) -> str:
+def build_traffic_message(traffic: dict, hours: int = 0) -> str:
     """
     把流量数据拼成通知用的 Markdown 文本。
 
@@ -121,18 +123,12 @@ def build_traffic_message(traffic: dict, hours: int = 24) -> str:
 
     lines = [
         "",
-        f"**📊 近 {hours} 小时流量**",
+        "**📊 累计流量（自始至终）**",
         "",
         f"- ⬇️ 下行（服务器 → 你）：**{format_bytes(download)}**",
         f"- ⬆️ 上行（你 → 服务器）：**{format_bytes(upload)}**",
         f"- 📦 合计：**{format_bytes(download + upload)}**",
     ]
-
-    if download_cum or upload_cum:
-        lines.append(
-            f"- 🔗 本次连接累计：↓ {format_bytes(download_cum)} / ↑ {format_bytes(upload_cum)}"
-            f"（自本次连接起算，断线重连会清零）"
-        )
 
     if last_seen:
         lines.append(f"- 🕒 最后采样：{last_seen}")
@@ -143,7 +139,7 @@ def build_traffic_message(traffic: dict, hours: int = 24) -> str:
     return "\n".join(lines)
 
 
-def build_traffic_brief(traffic: dict, hours: int = 24) -> str:
+def build_traffic_brief(traffic: dict, hours: int = 0) -> str:
     """
     一行式摘要，用于登录失败/连接失败等简短的提示里。
     """
@@ -156,10 +152,10 @@ def build_traffic_brief(traffic: dict, hours: int = 24) -> str:
     upload = int(summary.get("upload_bytes") or 0)
 
     if total <= 0:
-        return f"📊 近 {hours} 小时流量：暂无数据"
+        return "📊 累计流量：暂无数据"
 
     return (
-        f"📊 近 {hours} 小时流量：↓ {format_bytes(download)} / ↑ {format_bytes(upload)}"
+        f"📊 累计流量：↓ {format_bytes(download)} / ↑ {format_bytes(upload)}"
         f"（合计 {format_bytes(total)}）"
     )
 
@@ -221,6 +217,4 @@ def build_mqtt_message(mqtt: dict) -> str:
             "📡 MQTT 服务：已开通但当前处于停用状态，"
             f'可在 [MQTT 页面]({page}) 重新启用。'
         )
-    return (
-        f"📡 MQTT 服务：已开通 ✅（管理 / 重置密码：[MQTT 页面]({page})）"
-    )
+    return f"📡 MQTT 服务：已开通 ✅ [管理]({page})"

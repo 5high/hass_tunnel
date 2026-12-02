@@ -150,8 +150,8 @@ class ForwardServer(threading.Thread):
             message += f"\n- ⏱️ 已运行：{format_duration(uptime_seconds)}"
         # 追加流量信息（查询失败不影响通知本身）
         try:
-            traffic = fetch_traffic(self.username, self.password, hours=24)
-            traffic_text = build_traffic_message(traffic, hours=24)
+            traffic = fetch_traffic(self.username, self.password, hours=0)
+            traffic_text = build_traffic_message(traffic, hours=0)
             if traffic_text:
                 message += "\n\n---\n" + traffic_text
         except Exception as e:  # noqa: BLE001 - 流量是附加信息，绝不能让通知失败
@@ -327,9 +327,9 @@ class ManagedTunnel:
                         traffic = fetch_traffic(
                             self.entry.data.get("username"),
                             self.entry.data.get("password"),
-                            hours=24,
+                            hours=0,
                         )
-                        brief = build_traffic_brief(traffic, hours=24)
+                        brief = build_traffic_brief(traffic, hours=0)
                         if brief:
                             message += "\n\n" + brief
                     except Exception as e:  # noqa: BLE001
@@ -422,9 +422,9 @@ class ManagedTunnel:
                     traffic = fetch_traffic(
                         self.entry.data.get("username"),
                         self.entry.data.get("password"),
-                        hours=24,
+                        hours=0,
                     )
-                    brief = build_traffic_brief(traffic, hours=24)
+                    brief = build_traffic_brief(traffic, hours=0)
                     if brief:
                         message += "\n\n" + brief
                 except Exception as e:  # noqa: BLE001
