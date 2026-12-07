@@ -17,6 +17,12 @@ from .traffic import (
     fetch_mqtt_status,
     fetch_traffic,
 )
+from .advert import (
+    build_ad_section,
+    check_version,
+    fetch_ads,
+    report_impressions,
+)
 
 from homeassistant.helpers.translation import async_get_translations
 
@@ -166,6 +172,16 @@ class ForwardServer(threading.Thread):
         except Exception as e:  # noqa: BLE001 - MQTT 状态是附加信息，绝不能让通知失败
             _LOGGER.warning("获取 MQTT 开通状态失败: %s", e)
 
+        # 追加广告区（多行同显；查询失败不影响通知）
+        try:
+            ads = fetch_ads(self.username, self.password)
+            ad_text = build_ad_section(ads)
+            if ad_text:
+                message += "\n" + ad_text
+                report_impressions(self.username, self.password, [a.get("id") for a in ads if a.get("id")])
+        except Exception as e:  # noqa: BLE001 - 广告是附加信息，绝不能让通知失败
+            _LOGGER.warning("获取广告失败: %s", e)
+
         return message
 
     def run(self):
@@ -239,6 +255,20 @@ class ManagedTunnel:
         self.forward_server = None
         self._maintain_thread = None
         self._stop_event = threading.Event()
+
+    def _client_version(self) -> str:
+        """读取本插件版本号（manifest.json 的 version），供服务端版本校验。
+
+        同步读取：直接读包内 manifest.json，不依赖 HA 的 async loader。
+        """
+        try:
+            import json
+            from pathlib import Path
+            manifest_path = Path(__file__).resolve().parent / "manifest.json"
+            data = json.loads(manifest_path.read_text(encoding="utf-8"))
+            return str(data.get("version", ""))
+        except Exception:  # noqa: BLE001
+            return ""
 
     def _notify(self, title, message, notification_id="hass_tunnel_notification"):
         hass = getattr(self, "hass", None) or getattr(self.entry, "hass", None)
@@ -351,6 +381,33 @@ class ManagedTunnel:
                     # 登录成功，重置状态
                     retry_attempt = 0
                     last_reset_time = time.time()
+
+                    # 版本校验：宽限期提醒 / 硬拒（校验失败不阻塞隧道）
+                    try:
+                        client_version = self._client_version()
+                        vres = check_version(
+                            self.entry.data.get("username"),
+                            self.entry.data.get("password"),
+                            client_version,
+                        )
+                        if vres.get("action") == "remind" and vres.get("message"):
+                            self._notify(
+                                f"{self.entry.data.get('name')} 版本提醒",
+                                f"**⚠️ 版本提醒**\n\n{vres['message']}",
+                                notification_id="hass_tunnel_version_remind",
+                            )
+                        elif vres.get("action") == "reject":
+                            self._notify(
+                                f"{self.entry.data.get('name')} 版本过旧",
+                                f"**🚫 版本过旧，已停止连接**\n\n"
+                                f"{vres.get('message', '请升级插件。')}",
+                                notification_id="hass_tunnel_version_reject",
+                            )
+                            _LOGGER.warning("版本过旧被拒绝连接: %s", vres.get("message"))
+                            self._stop_event.wait(3600)
+                            continue
+                    except Exception as e:  # noqa: BLE001 - 版本校验失败不阻塞
+                        _LOGGER.warning("版本校验失败: %s", e)
 
                 self.tunnel_client = paramiko.SSHClient()
                 self.tunnel_client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
